@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { AdministrativeTransaction, AuthRequest, TransactionContext } from '../../../../shared/domain/context';
 import { BadRequestException, ConflictException, NotFoundException } from '../../../../shared/domain/errors';
+import { N8nWebhookDispatcher } from '../../../../shared/domain/n8n';
 import { ListQuery, PageResult } from '../../../../shared/domain/pagination';
 import { CreatePurchaseOrderCommand, CreatePurchaseOrderItemCommand, UpdatePurchaseOrderCommand, UpdatePurchaseOrderStatusCommand } from '../domain/commands';
 import { PurchaseOrderRecord } from '../domain/models';
@@ -14,6 +15,7 @@ export class PurchaseOrderService {
   constructor(
     private readonly repository: PurchaseOrderRepository,
     private readonly transactions: AdministrativeTransaction,
+    @Optional() private readonly n8n?: N8nWebhookDispatcher,
   ) {}
 
   async obtener(query: ListQuery, branchId?: number): Promise<PageResult<PurchaseOrderRecord>> {
@@ -68,10 +70,25 @@ export class PurchaseOrderService {
       }
     }
 
-    return this.transactions.mutation(req, 'ordenes.crear', 'orden_compra', async tx => {
+    const created = await this.transactions.mutation(req, 'ordenes.crear', 'orden_compra', async tx => {
       await this.validarReferenciasOrden(dto.idSucursal, dto.idProveedor, dto.detalles, tx);
       return this.repository.create(dto, req.user.ci, tx);
     });
+
+    this.n8n?.dispatchEventAsync({
+      event: 'orden_compra.creada',
+      data: {
+        orden: created,
+        solicitadoPor: {
+          ci: req.user.ci,
+          nombre: req.user.nombre,
+          correo: req.user.correo,
+        },
+        callbackEndpoint: '/api/integraciones/n8n/callback',
+      },
+    });
+
+    return created;
   }
 
   async modificar(id: number, dto: UpdatePurchaseOrderCommand, req: AuthRequest): Promise<PurchaseOrderRecord> {
@@ -97,9 +114,23 @@ export class PurchaseOrderService {
       throw new BadRequestException('No se puede anular una orden de compra que ya ha sido recibida.');
     }
 
-    return this.transactions.mutation(req, 'ordenes.editar', 'orden_compra', async tx => {
+    const updated = await this.transactions.mutation(req, 'ordenes.editar', 'orden_compra', async tx => {
       return this.repository.updateStatus(id, dto, tx);
     });
+
+    this.n8n?.dispatchEventAsync({
+      event: 'orden_compra.estado_actualizado',
+      data: {
+        orden: updated,
+        estadoAnterior: existing.estado,
+        actualizadoPor: {
+          ci: req.user.ci,
+          nombre: req.user.nombre,
+        },
+      },
+    });
+
+    return updated;
   }
 
   async eliminar(id: number, req: AuthRequest): Promise<PurchaseOrderRecord> {

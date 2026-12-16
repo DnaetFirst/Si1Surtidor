@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, Filter, Info, Pencil, PlusCircle, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Filter, Info, Pencil, PlusCircle, Send, Workflow, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import useSWR from 'swr';
@@ -9,7 +9,7 @@ import { Empty, ErrorBox, Loading } from '../../../shared/presentation/feedback'
 import { SearchInput } from '../../../shared/presentation/forms';
 import { Pagination, RowMenu } from '../../../shared/presentation/table';
 import { usePurchasesApi } from '../application/repository-context';
-import { PurchaseOrder } from '../domain/models';
+import { N8nIntegrationStatus, PurchaseOrder } from '../domain/models';
 
 export function PurchaseOrders() {
   const api = usePurchasesApi();
@@ -20,10 +20,29 @@ export function PurchaseOrders() {
   const [page, setPage] = useState(1);
   const [showFilter, setShowFilter] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<PurchaseOrder | null>(null);
+  const [sendingN8nId, setSendingN8nId] = useState<number | null>(null);
 
   const { data, error, isLoading, mutate } = useSWR<PageResult<PurchaseOrder>>(
     api.listOrdersKey(q, undefined, page)
   );
+  const { data: n8nStatus } = useSWR<N8nIntegrationStatus>(api.n8nStatusKey());
+
+  const handleSendToN8n = async (order: PurchaseOrder) => {
+    setSendingN8nId(order.id);
+    try {
+      const result = await api.sendOrderToN8n(order.id);
+      if (result.dispatched) {
+        dispatch(setNotice(`Orden ${order.codigo} enviada a n8n (Evento: ${result.eventId.slice(0, 8)}…).`));
+      } else {
+        dispatch(setNotice(`Orden ${order.codigo}: ${result.message}`));
+      }
+      await mutate();
+    } catch (err: any) {
+      dispatch(setNotice(err?.message || 'Error al enviar la orden a n8n'));
+    } finally {
+      setSendingN8nId(null);
+    }
+  };
 
   const handleUpdateStatus = async (id: number, nuevoEstado: string) => {
     const actionLabel = nuevoEstado === 'ANULADA' ? 'anular' : 'aprobar';
@@ -52,6 +71,22 @@ export function PurchaseOrders() {
             }}
           >
             finalizado
+          </span>
+        );
+      case 'APROBADA':
+        return (
+          <span
+            style={{
+              padding: '3px 12px',
+              borderRadius: '12px',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              backgroundColor: '#dcfce7',
+              color: '#166534',
+              border: '1px solid #86efac',
+            }}
+          >
+            aprobada
           </span>
         );
       case 'ANULADA':
@@ -113,7 +148,31 @@ export function PurchaseOrders() {
   return (
     <div>
       <PageHeading title="Ordenes de Compra" subtitle="Listado de todas las ordenes de compra.">
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {n8nStatus && (
+            <span
+              title={
+                n8nStatus.configured
+                  ? 'Webhook y API Key de n8n activos'
+                  : 'Configura N8N_WEBHOOK_URL y N8N_API_KEY en .env para automatizar con n8n'
+              }
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 12px',
+                borderRadius: '999px',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                backgroundColor: n8nStatus.configured ? '#ecfdf5' : '#f8fafc',
+                color: n8nStatus.configured ? '#047857' : '#64748b',
+                border: `1px solid ${n8nStatus.configured ? '#a7f3d0' : '#e2e8f0'}`,
+              }}
+            >
+              <Workflow size={14} />
+              {n8nStatus.configured ? 'n8n conectado' : 'n8n sin configurar'}
+            </span>
+          )}
           <button className="button" onClick={() => setShowFilter(!showFilter)}>
             <Filter size={16} /> Filtrar
           </button>
@@ -178,6 +237,15 @@ export function PurchaseOrders() {
                         <button onClick={() => setSelectedOrder(o)}>
                           <Info size={14} style={{ marginRight: '6px' }} /> Ver Detalle
                         </button>
+                        {o.estado === 'PENDIENTE' && allowed(user, 'ordenes', 'editar') && (
+                          <button
+                            onClick={() => void handleSendToN8n(o)}
+                            disabled={sendingN8nId === o.id}
+                          >
+                            <Send size={14} color="#0284c7" style={{ marginRight: '6px' }} />
+                            {sendingN8nId === o.id ? 'Enviando a n8n…' : 'Enviar a n8n'}
+                          </button>
+                        )}
                         {o.estado === 'PENDIENTE' && allowed(user, 'ordenes', 'editar') && (
                           <Link to={`/compras/ordenes/${o.id}/editar`}>
                             <Pencil size={14} style={{ marginRight: '6px' }} /> Editar Orden
@@ -265,6 +333,15 @@ export function PurchaseOrders() {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              {selectedOrder.estado === 'PENDIENTE' && allowed(user, 'ordenes', 'editar') && (
+                <button
+                  className="button primary"
+                  disabled={sendingN8nId === selectedOrder.id}
+                  onClick={() => void handleSendToN8n(selectedOrder)}
+                >
+                  <Send size={14} /> {sendingN8nId === selectedOrder.id ? 'Enviando…' : 'Enviar a n8n'}
+                </button>
+              )}
               <button className="button" onClick={() => setSelectedOrder(null)}>
                 Cerrar
               </button>

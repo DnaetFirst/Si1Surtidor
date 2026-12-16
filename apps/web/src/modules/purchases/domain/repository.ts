@@ -1,4 +1,4 @@
-import { Provider, ProviderProduct, PurchaseOrder, PurchaseReceipt } from './models';
+import { N8nTriggerOrderResult, Provider, ProviderProduct, PurchaseOrder, PurchaseReceipt } from './models';
 
 export interface PurchasesApi {
   // Proveedores
@@ -25,4 +25,8 @@ export interface PurchasesApi {
   createPurchase: (data: any) => Promise<PurchaseReceipt>;
   annulPurchase: (id: number) => Promise<PurchaseReceipt>;
   listBatchesKey: (productId?: number, page?: number) => string;
+
+  // Integración n8n
+  n8nStatusKey: () => string;
+  sendOrderToN8n: (id: number) => Promise<N8nTriggerOrderResult>;
 }

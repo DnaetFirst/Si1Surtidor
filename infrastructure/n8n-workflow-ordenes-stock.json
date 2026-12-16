@@ -1,0 +1,155 @@
+{
+  "name": "Si1Surtidor · Alertas de Stock y Aprobación de Órdenes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "si1surtidor-eventos",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-si1surtidor",
+      "name": "Webhook Si1Surtidor",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-stock",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "inventario.stock_minimo",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-stock-minimo",
+      "name": "¿Es Alerta de Stock Mínimo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json.body;\nreturn [{\n  json: {\n    alerta: `Stock crítico: ${payload.data.producto.nombre}`,\n    stockActual: payload.data.producto.stockActual,\n    stockMinimo: payload.data.producto.stockMinimo,\n    sucursal: payload.data.sucursal?.nombre || 'Matriz',\n    eventId: payload.eventId\n  }\n}];"
+      },
+      "id": "format-stock-alert",
+      "name": "Formatear Alerta de Inventario",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-orden",
+              "leftValue": "={{ $json.body.event === 'orden_compra.creada' || $json.body.event === 'orden_compra.revision_solicitada' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-orden-compra",
+      "name": "¿Es Orden de Compra Pendiente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SI1SURTIDOR_API_URL || 'http://localhost:3000/api') + '/integraciones/n8n/callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.N8N_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"ordenId\": {{ $json.body.data.orden.id }},\n  \"accion\": \"APROBAR\",\n  \"aprobadoPor\": \"Flujo Automático n8n\",\n  \"motivo\": \"Aprobada automáticamente tras verificación en n8n (Evento {{ $json.body.eventId }})\"\n}",
+        "options": {}
+      },
+      "id": "callback-aprobar-orden",
+      "name": "Callback API Si1Surtidor (Aprobar)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1040, 400]
+    }
+  ],
+  "connections": {
+    "Webhook Si1Surtidor": {
+      "main": [
+        [
+          {
+            "node": "¿Es Alerta de Stock Mínimo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es Alerta de Stock Mínimo?": {
+      "main": [
+        [
+          {
+            "node": "Formatear Alerta de Inventario",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Es Orden de Compra Pendiente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es Orden de Compra Pendiente?": {
+      "main": [
+        [
+          {
+            "node": "Callback API Si1Surtidor (Aprobar)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
+

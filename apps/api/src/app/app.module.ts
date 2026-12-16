@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../infrastructure/database/database.module';
 import { EnterpriseModule } from '../modules/enterprise/enterprise.module';
+import { N8nIntegrationModule } from '../modules/integrations/n8n/n8n.module';
 import { InventoryModule } from '../modules/inventory/inventory.module';
 import { PurchasesModule } from '../modules/purchases/purchases.module';
 import { ReportsModule } from '../modules/reports/reports.module';
@@ -19,6 +20,7 @@ import { PlatformModule } from './platform.module';
     PurchasesModule,
     SalesModule,
     ReportsModule,
+    N8nIntegrationModule,
   ],
   controllers: [HealthController],
 })

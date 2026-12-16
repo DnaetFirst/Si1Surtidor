@@ -1,6 +1,7 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AppMailer, DispatchAlertsSummary, StockAlertDispatcher } from '../../../../shared/domain/mailer';
+import { N8nWebhookDispatcher } from '../../../../shared/domain/n8n';
 import { filterDeliverableEmails, renderStockAlertEmail } from '../domain/email-alert';
 
 interface PendingAlertRow {
@@ -24,10 +25,12 @@ export class PostgresStockAlertDispatcher
   private readonly logger = new Logger(PostgresStockAlertDispatcher.name);
   private retryTimer?: NodeJS.Timeout;
   private startupTimer?: NodeJS.Timeout;
+  private readonly n8nNotifiedIds = new Set<number>();
 
   constructor(
     private readonly db: DataSource,
     private readonly mailer: AppMailer,
+    @Optional() private readonly n8n?: N8nWebhookDispatcher,
   ) {
     super();
   }
@@ -83,6 +86,10 @@ export class PostgresStockAlertDispatcher
   }
 
   async dispatchPending(notificationId?: number): Promise<DispatchAlertsSummary> {
+    if (this.n8n?.isConfigured()) {
+      await this.dispatchPendingToN8n(notificationId);
+    }
+
     if (!this.mailer.isConfigured()) {
       return { processed: 0, sent: 0, failed: 0, skipped: 0 };
     }
@@ -217,5 +224,58 @@ export class PostgresStockAlertDispatcher
     }
 
     return summary;
+  }
+
+  private async dispatchPendingToN8n(notificationId?: number): Promise<void> {
+    if (!this.n8n?.isConfigured()) return;
+
+    const params: unknown[] = [];
+    let filterSql = `WHERE n.resuelta = false`;
+    if (notificationId !== undefined) {
+      params.push(notificationId);
+      filterSql = `WHERE n.id = $1`;
+    }
+
+    const alerts: PendingAlertRow[] = await this.db.query(
+      `SELECT n.id, n.titulo, n.descripcion, n.fecha,
+              n.id_producto AS "idProducto",
+              p.nombre AS "productoNombre",
+              p.stock, p.stock_minimo AS "stockMinimo",
+              p.id_sucursal AS "idSucursal",
+              s.nombre AS "sucursalNombre"
+       FROM notificacion_producto n
+       JOIN producto p ON p.id = n.id_producto
+       LEFT JOIN sucursal s ON s.id = p.id_sucursal
+       ${filterSql}
+       ORDER BY n.id DESC
+       LIMIT 15`,
+      params,
+    );
+
+    for (const alert of alerts) {
+      const alertId = Number(alert.id);
+      if (notificationId === undefined && this.n8nNotifiedIds.has(alertId)) {
+        continue;
+      }
+      this.n8nNotifiedIds.add(alertId);
+      this.n8n.dispatchEventAsync({
+        event: 'inventario.stock_minimo',
+        data: {
+          notificacionId: alertId,
+          titulo: alert.titulo,
+          descripcion: alert.descripcion || '',
+          fecha: alert.fecha,
+          producto: {
+            id: Number(alert.idProducto),
+            nombre: alert.productoNombre,
+            stockActual: Number(alert.stock || 0),
+            stockMinimo: Number(alert.stockMinimo || 0),
+          },
+          sucursal: alert.idSucursal
+            ? { id: Number(alert.idSucursal), nombre: alert.sucursalNombre }
+            : null,
+        },
+      });
+    }
   }
 }

@@ -107,6 +107,25 @@ export interface Batch {
   createdAt?: string;
 }
 
+export interface N8nIntegrationStatus {
+  configured: boolean;
+  webhookConfigured: boolean;
+  apiKeyConfigured: boolean;
+  secretConfigured: boolean;
+}
+
+export interface N8nTriggerOrderResult {
+  dispatched: boolean;
+  eventId: string;
+  statusCode?: number;
+  message: string;
+  orden: {
+    id: number;
+    codigo: string;
+    estado: string;
+  };
+}
+
 // Alias para diagrama de clases, comunicación y análisis (CU9, CU10, CU13)
 export type Proveedor = Provider;
 export type ProveedorProducto = ProviderProduct;

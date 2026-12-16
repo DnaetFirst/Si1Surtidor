@@ -24,7 +24,7 @@ export class AuthGuard implements CanActivate {
 }
 @Injectable()
 export class CsrfGuard implements CanActivate {
-    constructor(private readonly settings: SecuritySettings) { }
+    constructor(private readonly settings: SecuritySettings, private readonly reflector?: Reflector) { }
     private get key() { return this.settings.csrfSecret; }
     private sign(nonce: string) { return createHmac('sha256', this.key).update(nonce).digest('hex'); }
     private valid(token: string) {
@@ -43,6 +43,8 @@ export class CsrfGuard implements CanActivate {
         return token;
     }
     canActivate(ctx: ExecutionContext) {
+        if (this.reflector?.getAllAndOverride<boolean>('skipCsrf', [ctx.getHandler(), ctx.getClass()]))
+            return true;
         const req = ctx.switchToHttp().getRequest<Request>();
         if (['GET', 'HEAD', 'OPTIONS'].includes(req.method))
             return true;

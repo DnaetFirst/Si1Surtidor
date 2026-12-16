@@ -1,5 +1,5 @@
 import { send } from '../../../shared/infrastructure/http';
-import { Provider, ProviderProduct, PurchaseOrder, PurchaseReceipt } from '../domain/models';
+import { N8nTriggerOrderResult, Provider, ProviderProduct, PurchaseOrder, PurchaseReceipt } from '../domain/models';
 import { PurchasesApi } from '../domain/repository';
 
 export const purchasesApi: PurchasesApi = {
@@ -32,4 +32,8 @@ export const purchasesApi: PurchasesApi = {
   annulPurchase: (id: number) => send<PurchaseReceipt>(`/compras/${id}/anular`, 'POST'),
   listBatchesKey: (productId?: number, page = 1) =>
     `/compras/lotes?${productId ? `productoId=${productId}&` : ''}page=${page}&pageSize=10`,
+
+  // Integración n8n
+  n8nStatusKey: () => '/integraciones/n8n/estado',
+  sendOrderToN8n: (id: number) => send<N8nTriggerOrderResult>(`/integraciones/n8n/ordenes/${id}/enviar`, 'POST'),
 };
