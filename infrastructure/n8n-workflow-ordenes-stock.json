@@ -1,18 +1,18 @@
 {
-  "name": "Si1Surtidor · Alertas de Stock y Aprobación de Órdenes",
+  "name": "Si1Surtidor · Alertas de Stock y Aprobación de Órdenes (WhatsApp)",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
         "path": "si1surtidor-eventos",
-        "responseMode": "lastNode",
+        "responseMode": "onReceived",
         "options": {}
       },
       "id": "webhook-si1surtidor",
       "name": "Webhook Si1Surtidor",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [220, 300]
+      "position": [200, 300]
     },
     {
       "parameters": {
@@ -40,17 +40,45 @@
       "name": "¿Es Alerta de Stock Mínimo?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [480, 300]
+      "position": [440, 300]
     },
     {
       "parameters": {
-        "jsCode": "const payload = $input.first().json.body;\nreturn [{\n  json: {\n    alerta: `Stock crítico: ${payload.data.producto.nombre}`,\n    stockActual: payload.data.producto.stockActual,\n    stockMinimo: payload.data.producto.stockMinimo,\n    sucursal: payload.data.sucursal?.nombre || 'Matriz',\n    eventId: payload.eventId\n  }\n}];"
+        "jsCode": "const payload = $input.first().json.body;\nconst prod = payload.data?.producto || {};\nconst suc = payload.data?.sucursal?.nombre || 'Matriz';\nconst mensaje = [\n  '⚠️ *ALERTA DE STOCK MÍNIMO - Si1Surtidor*',\n  '',\n  `📦 *Producto:* ${prod.nombre || 'N/D'}`,\n  `📉 *Stock actual:* ${prod.stockActual ?? 0}`,\n  `🎯 *Stock mínimo:* ${prod.stockMinimo ?? 0}`,\n  `🏪 *Sucursal:* ${suc}`,\n  `🆔 *Evento:* ${payload.eventId || ''}`\n].join('\\n');\n\nreturn [{ json: { mensaje, eventId: payload.eventId } }];"
       },
       "id": "format-stock-alert",
       "name": "Formatear Alerta de Inventario",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [760, 180]
+      "position": [700, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/1555489120977354/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer EAAVFXlgKU9UBTTzrZBADL0o8l4UbYa5M7T4TVe38nogOQHZCVL3ygb0s3HlljW0LRzdjo0uYuTZCXuBJutTdlkTOKqGvgwOr6zfJc9YXM5EldzClquBtjBSWcQgeINieWLqVZBQA0ZC78kAaEvBDPx1BzDRovlekMi0Xb2dZCWFpN69hPDtVD6Ln8ZC9T7ZCkQZDZD"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: '59177049753', type: 'text', text: { body: $json.mensaje } }) }}",
+        "options": {}
+      },
+      "id": "whatsapp-stock-alert",
+      "name": "WhatsApp Alerta Stock Mínimo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 140]
     },
     {
       "parameters": {
@@ -78,31 +106,114 @@
       "name": "¿Es Orden de Compra Pendiente?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [760, 420]
+      "position": [700, 440]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json.body;\nconst orden = payload.data?.orden || {};\nconst detalles = Array.isArray(orden.detalles) ? orden.detalles : [];\nconst listaProductos = detalles.length\n  ? detalles.map(d => `• ${d.productoNombre}: ${d.cantidad}`).join('\\n')\n  : `• Total ítems: ${orden.cantidad ?? 0}`;\n\nconst resumeUrl = $execution.resumeUrl;\nconst urlAprobar = `${resumeUrl}?accion=APROBAR`;\nconst urlAnular = `${resumeUrl}?accion=ANULAR`;\n\nconst mensaje = [\n  '🛒 *NUEVA ORDEN DE COMPRA PENDIENTE*',\n  '',\n  `📄 *Código:* ${orden.codigo || 'N/D'}`,\n  `🏪 *Sucursal:* ${orden.sucursalNombre || 'N/D'}`,\n  `🚚 *Proveedor:* ${orden.proveedorNombre || 'No especificado'}`,\n  `📝 *Motivo:* ${orden.motivo || 'Reposición de inventario'}`,\n  '',\n  '*Detalle:*',\n  listaProductos,\n  '',\n  '👇 *Toca una opción para decidir:*',\n  `✅ *APROBAR:* ${urlAprobar}`,\n  `❌ *ANULAR:* ${urlAnular}`\n].join('\\n');\n\nreturn [{\n  json: {\n    ordenId: orden.id,\n    codigo: orden.codigo,\n    eventId: payload.eventId,\n    mensaje\n  }\n}];"
+      },
+      "id": "format-order-whatsapp",
+      "name": "Preparar Mensaje Orden",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 420]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ ($env.SI1SURTIDOR_API_URL || 'http://localhost:3000/api') + '/integraciones/n8n/callback' }}",
+        "url": "https://graph.facebook.com/v21.0/1555489120977354/messages",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-api-key",
-              "value": "={{ $env.N8N_API_KEY }}"
+              "name": "Authorization",
+              "value": "Bearer EAAVFXlgKU9UBTTzrZBADL0o8l4UbYa5M7T4TVe38nogOQHZCVL3ygb0s3HlljW0LRzdjo0uYuTZCXuBJutTdlkTOKqGvgwOr6zfJc9YXM5EldzClquBtjBSWcQgeINieWLqVZBQA0ZC78kAaEvBDPx1BzDRovlekMi0Xb2dZCWFpN69hPDtVD6Ln8ZC9T7ZCkQZDZD"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"ordenId\": {{ $json.body.data.orden.id }},\n  \"accion\": \"APROBAR\",\n  \"aprobadoPor\": \"Flujo Automático n8n\",\n  \"motivo\": \"Aprobada automáticamente tras verificación en n8n (Evento {{ $json.body.eventId }})\"\n}",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: '59177049753', type: 'text', text: { preview_url: false, body: $json.mensaje } }) }}",
         "options": {}
       },
-      "id": "callback-aprobar-orden",
-      "name": "Callback API Si1Surtidor (Aprobar)",
+      "id": "whatsapp-request-approval",
+      "name": "WhatsApp Solicitar Aprobación",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1040, 400]
+      "position": [1220, 420]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "GET",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "wait-gerente-decision",
+      "name": "Esperar Decisión del Gerente",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1460, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://si1surtidor-1.onrender.com/api/integraciones/n8n/callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "8d1e0efcd8785c11be74e19c4d51486502b407b2d5efb5f119c7437184ea0969"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ordenId: $('Preparar Mensaje Orden').item.json.ordenId, accion: ($json.query?.accion || '').toUpperCase() === 'ANULAR' ? 'ANULAR' : 'APROBAR', aprobadoPor: 'Gerente (WhatsApp)', motivo: ($json.query?.accion || '').toUpperCase() === 'ANULAR' ? 'Anulada por Gerente desde WhatsApp vía n8n' : 'Aprobada por Gerente desde WhatsApp vía n8n' }) }}",
+        "options": {}
+      },
+      "id": "callback-si1surtidor",
+      "name": "Callback API Si1Surtidor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1720, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/1555489120977354/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer EAAVFXlgKU9UBTTzrZBADL0o8l4UbYa5M7T4TVe38nogOQHZCVL3ygb0s3HlljW0LRzdjo0uYuTZCXuBJutTdlkTOKqGvgwOr6zfJc9YXM5EldzClquBtjBSWcQgeINieWLqVZBQA0ZC78kAaEvBDPx1BzDRovlekMi0Xb2dZCWFpN69hPDtVD6Ln8ZC9T7ZCkQZDZD"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: '59177049753', type: 'text', text: { body: `✅ Orden ${$json.codigo} actualizada a *${$json.estadoActual}* en Si1Surtidor y registrada en bitácora.` } }) }}",
+        "options": {}
+      },
+      "id": "whatsapp-confirm-decision",
+      "name": "WhatsApp Confirmar Decisión",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1980, 420]
     }
   ],
   "connections": {
@@ -135,11 +246,66 @@
         ]
       ]
     },
+    "Formatear Alerta de Inventario": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Alerta Stock Mínimo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "¿Es Orden de Compra Pendiente?": {
       "main": [
         [
           {
-            "node": "Callback API Si1Surtidor (Aprobar)",
+            "node": "Preparar Mensaje Orden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Mensaje Orden": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Solicitar Aprobación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Solicitar Aprobación": {
+      "main": [
+        [
+          {
+            "node": "Esperar Decisión del Gerente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar Decisión del Gerente": {
+      "main": [
+        [
+          {
+            "node": "Callback API Si1Surtidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Callback API Si1Surtidor": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Confirmar Decisión",
             "type": "main",
             "index": 0
           }
@@ -152,4 +318,3 @@
     "executionOrder": "v1"
   }
 }
-
